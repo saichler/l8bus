@@ -99,6 +99,7 @@ func BaseHealthStats(r ifs.IResources) *l8health.L8Health {
 	hp.Status = l8health.L8HealthState_Up
 	hp.Stats = stats
 	hp.Services = r.Services().Services()
+	hp.Replica = r.SysConfig().Replica
 
 	return hp
 }
