@@ -27,18 +27,29 @@ type RX struct {
 	shuttingDown bool
 	// The incoming data queue
 	rx *queues.ByteQueue
+	// Messages that are not requests, waiting for handleMessage, so the
+	// network thread never waits for a handler
+	handleQueue *queues.Queue
+}
+
+// handleEntry is a received message waiting in handleQueue.
+type handleEntry struct {
+	msg *ifs.Message
+	pb  ifs.IElements
 }
 
 func newRX(vnic *VirtualNetworkInterface) *RX {
 	rx := &RX{}
 	rx.vnic = vnic
 	rx.rx = queues.NewByteQueue("RX", int(vnic.resources.SysConfig().RxQueueSize))
+	rx.handleQueue = queues.NewQueue("RX-Handle", int(vnic.resources.SysConfig().RxQueueSize))
 	return rx
 }
 
 func (this *RX) start() {
 	go this.readFromSocket()
 	go this.notifyRawDataListener()
+	go this.handleFromQueue()
 }
 
 func (this *RX) shutdown() {
@@ -47,6 +58,7 @@ func (this *RX) shutdown() {
 		this.vnic.conn.Close()
 	}
 	this.rx.Shutdown()
+	this.handleQueue.Shutdown()
 }
 
 func (this *RX) name() string {
@@ -138,13 +150,25 @@ func (this *RX) notifyRawDataListener() {
 				if msg.Request() {
 					go this.handleMessage(msg, pb)
 				} else {
-					this.handleMessage(msg, pb)
+					this.handleQueue.Add(&handleEntry{msg: msg, pb: pb})
 				}
 			}
 		}
 	}
 	this.vnic.resources.Logger().Debug("ND for ", this.vnic.name, " has Ended")
 	this.vnic.Shutdown()
+}
+
+// handleFromQueue handles the queued messages one at a time, in the order they
+// arrived.
+func (this *RX) handleFromQueue() {
+	for this.vnic.running {
+		entry, ok := this.handleQueue.Next().(*handleEntry)
+		if !ok {
+			continue
+		}
+		this.handleMessage(entry.msg, entry.pb)
+	}
 }
 
 func (this *RX) handleMessage(msg *ifs.Message, pb ifs.IElements) {
