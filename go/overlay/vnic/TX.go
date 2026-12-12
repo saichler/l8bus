@@ -16,6 +16,7 @@ package vnic
 import (
 	"errors"
 
+	"github.com/saichler/l8bus/go/overlay/protocol"
 	"github.com/saichler/l8types/go/ifs"
 	"github.com/saichler/l8types/go/nets"
 	"github.com/saichler/l8utils/go/utils/queues"
@@ -118,8 +119,8 @@ func (this *TX) Multicast(destination, serviceName string, serviceArea byte, act
 	tr_state ifs.TransactionState, tr_id, tr_errMsg string,
 	tr_created, tr_queued, tr_running, tr_completed, tr_timeout int64, tr_replica byte, tr_isReplica bool,
 	token string) error {
-	// Create message payload
-	data, err := this.vnic.protocol.CreateMessageFor(destination, serviceName, serviceArea, p, m, action,
+	// Create message
+	msg, err := this.vnic.protocol.NewMessage(destination, serviceName, serviceArea, p, m, action,
 		this.vnic.resources.SysConfig().LocalUuid, this.vnic.resources.SysConfig().RemoteUuid, any, isRequest, isReply, msgNum,
 		tr_state, tr_id, tr_errMsg,
 		tr_created, tr_queued, tr_running, tr_completed,
@@ -128,6 +129,35 @@ func (this *TX) Multicast(destination, serviceName string, serviceArea byte, act
 		this.vnic.resources.Logger().Error("Failed to create message:", err)
 		return err
 	}
-	//Send the secure message to the vnet
-	return this.SendMessage(data)
+
+	// Regular message: marshal and send, as one message
+	if !protocol.NeedsSplit(msg) {
+		data, err := msg.Marshal(nil, this.vnic.resources)
+		if err != nil {
+			this.vnic.resources.Logger().Error("Failed to create message:", err)
+			return err
+		}
+		return this.SendMessage(data)
+	}
+
+	// Too large: all the parts must reach the same provider, so pick it once here
+	// instead of letting the vnet pick per part.
+	if m != ifs.M_All && (destination == "" || destination == ifs.DESTINATION_Single) {
+		target := this.vnic.pickDestination(serviceName, serviceArea, m)
+		if target == "" {
+			return errors.New(strings.New("No provider for ", serviceName, " area ", serviceArea).String())
+		}
+		msg.SetDestination(target)
+	}
+	parts, err := this.vnic.protocol.CreateParts(msg)
+	if err != nil {
+		this.vnic.resources.Logger().Error("Failed to create message parts:", err)
+		return err
+	}
+	for _, part := range parts {
+		if err = this.SendMessage(part); err != nil {
+			return err
+		}
+	}
+	return nil
 }

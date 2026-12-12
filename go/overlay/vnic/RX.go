@@ -117,6 +117,14 @@ func (this *RX) notifyRawDataListener() {
 					this.vnic.resources.Logger().Error(err)
 					continue
 				}
+
+				// A part of a split message: wait for all its parts
+				if msg.IsMultiPart() {
+					msg = this.vnic.protocol.AddPart(msg)
+					if msg == nil {
+						continue
+					}
+				}
 				pb, err := this.vnic.protocol.ElementsOf(msg)
 				if err != nil {
 					this.vnic.resources.Logger().Error(err)

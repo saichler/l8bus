@@ -14,6 +14,7 @@
 package vnic
 
 import (
+	"github.com/saichler/l8bus/go/overlay/health"
 	"github.com/saichler/l8types/go/ifs"
 )
 
@@ -55,4 +56,34 @@ func (this *VirtualNetworkInterface) Leader(serviceName string, serviceArea byte
 // LeaderRequest sends a request to the leader service instance and waits for a response.
 func (this *VirtualNetworkInterface) LeaderRequest(serviceName string, serviceArea byte, action ifs.Action, any interface{}, timeout int, tokens ...string) ifs.IElements {
 	return this.request("", serviceName, serviceArea, action, any, ifs.P8, ifs.M_Leader, timeout, tokens...)
+}
+
+// pickDestination picks the one provider a split message goes to, the same way
+// the vnet would pick it for a single message.
+func (this *VirtualNetworkInterface) pickDestination(serviceName string, serviceArea byte, mode ifs.MulticastMode) string {
+	services := this.resources.Services()
+	switch mode {
+	case ifs.M_Leader:
+		return services.GetLeader(serviceName, serviceArea)
+	}
+	participants := services.GetParticipants(serviceName, serviceArea)
+	myUuid := this.resources.SysConfig().LocalUuid
+	myVnet := this.resources.SysConfig().RemoteUuid
+	result := ""
+	for uuid := range participants {
+		result = uuid // any provider, if none is closer
+		switch mode {
+		case ifs.M_Local:
+			if uuid == myUuid {
+				return uuid
+			}
+		case ifs.M_Proximity:
+			if hp := health.HealthOf(uuid, this.resources); hp != nil && hp.ZUuid == myVnet {
+				return uuid
+			}
+		case ifs.M_RoundRobin:
+			return uuid
+		}
+	}
+	return result
 }

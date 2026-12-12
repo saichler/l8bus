@@ -15,6 +15,7 @@ package vnic
 
 import (
 	"github.com/saichler/l8bus/go/overlay/health"
+	"github.com/saichler/l8bus/go/overlay/protocol"
 	"github.com/saichler/l8srlz/go/serialize/object"
 	"github.com/saichler/l8types/go/ifs"
 )
@@ -88,16 +89,43 @@ func (this *VirtualNetworkInterface) request(destination, serviceName string, se
 // Reply sends a response back to the originator of a request message.
 func (this *VirtualNetworkInterface) Reply(msg *ifs.Message, response ifs.IElements) error {
 	reply := msg.CloneReply(this.resources.SysConfig().LocalUuid, this.resources.SysConfig().RemoteUuid)
-	data, e := this.protocol.CreateMessageForm(reply, response)
+	if response == nil {
+		response = object.New(nil, nil)
+	}
+	data, e := response.Serialize()
 	if e != nil {
 		this.resources.Logger().Error(e)
 		return e
 	}
+	reply.SetData(data)
+
 	hp := health.HealthOf(msg.Source(), this.resources)
 	alias := " No Alias Yet"
 	if hp != nil {
 		alias = hp.Alias
 	}
 	this.resources.Logger().Debug("Replying to ", msg.Source(), " ", alias)
-	return this.SendMessage(data)
+
+	// Regular reply: marshal and send, as one message
+	if !protocol.NeedsSplit(reply) {
+		bts, e := reply.Marshal(nil, this.resources)
+		if e != nil {
+			this.resources.Logger().Error(e)
+			return e
+		}
+		return this.SendMessage(bts)
+	}
+
+	// Too large: the destination is already the requester, so just send the parts
+	parts, e := this.protocol.CreateParts(reply)
+	if e != nil {
+		this.resources.Logger().Error(e)
+		return e
+	}
+	for _, part := range parts {
+		if e = this.SendMessage(part); e != nil {
+			return e
+		}
+	}
+	return nil
 }

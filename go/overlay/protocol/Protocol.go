@@ -14,6 +14,7 @@
 package protocol
 
 import (
+	"sync"
 	"sync/atomic"
 
 	"github.com/saichler/l8srlz/go/serialize/object"
@@ -28,12 +29,17 @@ var Discovery_Enabled = true
 type Protocol struct {
 	sequence atomic.Uint32
 	vnic     ifs.IVNic
+	partIds  atomic.Uint32       // ids for the parts of a split message
+	partsMtx sync.Mutex          // guards partials and sweeping only
+	partials map[string]*partial // messages whose parts are still arriving
+	sweeping bool                // the partials sweeper is running
 }
 
 // New creates a new Protocol instance with the given resources.
 func New(vnic ifs.IVNic) *Protocol {
 	p := &Protocol{}
 	p.vnic = vnic
+	p.partials = make(map[string]*partial)
 	return p
 }
 
@@ -75,23 +81,20 @@ func DataFor(elems ifs.IElements, security ifs.ISecurityProvider) ([]byte, error
 	return data, err
 }
 
-// CreateMessageFor creates a complete message with all routing and metadata.
-// It supports unicast/multicast modes, request/reply patterns, transactions,
-// and priority-based scheduling.
-func (this *Protocol) CreateMessageFor(destination, serviceName string, serviceArea byte,
+// NewMessage creates a complete message with all routing and metadata, without
+// marshaling it. It supports unicast/multicast modes, request/reply patterns,
+// transactions, and priority-based scheduling.
+func (this *Protocol) NewMessage(destination, serviceName string, serviceArea byte,
 	priority ifs.Priority, multicastMode ifs.MulticastMode, action ifs.Action, source, vnet string, o ifs.IElements,
 	isRequest, isReply bool, msgNum uint32,
 	tr_state ifs.TransactionState, tr_id, tr_errMsg string,
 	tr_created, tr_queued, tr_running, tr_complete, tr_timeout int64, tr_replica byte, tr_isReplica bool,
-	aaaid string) ([]byte, error) {
+	aaaid string) (*ifs.Message, error) {
 
 	//Disable priority for now until i figure out what is causing starvation
 	priority = ifs.P8
 
-	var data []byte
-	var err error
-
-	data, err = o.Serialize()
+	data, err := o.Serialize()
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +126,23 @@ func (this *Protocol) CreateMessageFor(destination, serviceName string, serviceA
 		tr_timeout,
 		tr_replica,
 		tr_isReplica)
+	return msg, nil
+}
 
+// CreateMessageFor creates a complete message with all routing and metadata,
+// marshaled as one message.
+func (this *Protocol) CreateMessageFor(destination, serviceName string, serviceArea byte,
+	priority ifs.Priority, multicastMode ifs.MulticastMode, action ifs.Action, source, vnet string, o ifs.IElements,
+	isRequest, isReply bool, msgNum uint32,
+	tr_state ifs.TransactionState, tr_id, tr_errMsg string,
+	tr_created, tr_queued, tr_running, tr_complete, tr_timeout int64, tr_replica byte, tr_isReplica bool,
+	aaaid string) ([]byte, error) {
+	msg, err := this.NewMessage(destination, serviceName, serviceArea, priority, multicastMode, action,
+		source, vnet, o, isRequest, isReply, msgNum, tr_state, tr_id, tr_errMsg,
+		tr_created, tr_queued, tr_running, tr_complete, tr_timeout, tr_replica, tr_isReplica, aaaid)
+	if err != nil {
+		return nil, err
+	}
 	return msg.Marshal(nil, this.vnic.Resources())
 }
 
