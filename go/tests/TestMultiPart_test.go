@@ -39,6 +39,8 @@ func largeString() string {
 // TestMultiPartRequest sends a request larger than MaxPartSize across vnets; the
 // handler echoes it, so the reply is split too.
 func TestMultiPartRequest(t *testing.T) {
+	protocol.MultiPartEnabled = true
+	defer func() { protocol.MultiPartEnabled = false }()
 	defer reset("TestMultiPartRequest")
 	big := largeString()
 	pb := &testtypes.TestProto{MyString: big}
@@ -58,6 +60,8 @@ func TestMultiPartRequest(t *testing.T) {
 // TestMultiPartRoundRobin checks that all the parts of a round-robin request
 // reach the same provider.
 func TestMultiPartRoundRobin(t *testing.T) {
+	protocol.MultiPartEnabled = true
+	defer func() { protocol.MultiPartEnabled = false }()
 	defer reset("TestMultiPartRoundRobin")
 	big := largeString()
 	eg3_1 := topo.VnicByVnetNum(3, 1)
@@ -91,6 +95,8 @@ func newPart(t *testing.T, p *protocol.Protocol, data []byte) [][]byte {
 
 // TestMultiPartReassembly adds the parts out of order, with a duplicate.
 func TestMultiPartReassembly(t *testing.T) {
+	protocol.MultiPartEnabled = true
+	defer func() { protocol.MultiPartEnabled = false }()
 	vnic := topo.VnicByVnetNum(1, 1)
 	p := protocol.New(vnic)
 	data := []byte(largeString())
@@ -126,6 +132,8 @@ func TestMultiPartReassembly(t *testing.T) {
 
 // TestMultiPartTimeout drops a message whose parts stopped arriving.
 func TestMultiPartTimeout(t *testing.T) {
+	protocol.MultiPartEnabled = true
+	defer func() { protocol.MultiPartEnabled = false }()
 	saved := protocol.PartTimeout
 	protocol.PartTimeout = 300 * time.Millisecond
 	defer func() { protocol.PartTimeout = saved }()
@@ -141,5 +149,29 @@ func TestMultiPartTimeout(t *testing.T) {
 	time.Sleep(time.Second)
 	if p.PartialCount() != 0 {
 		t.Fatal("the partial message was not dropped after the timeout")
+	}
+}
+
+// TestLargeRequestWhole sends a request larger than MaxPartSize with multi-part
+// off: it goes whole across vnets, read in many TCP segments, and the echoed
+// reply comes back whole.
+func TestLargeRequestWhole(t *testing.T) {
+	defer reset("TestLargeRequestWhole")
+	if protocol.MultiPartEnabled {
+		Log.Fail(t, "multi-part should be off by default")
+		return
+	}
+	big := largeString()
+	pb := &testtypes.TestProto{MyString: big}
+	eg3_1 := topo.VnicByVnetNum(3, 1)
+	eg1_2 := topo.VnicByVnetNum(1, 2)
+	resp := eg3_1.Request(eg1_2.Resources().SysConfig().LocalUuid, ServiceName, 0, ifs.POST, pb, 10)
+	if resp.Error() != nil {
+		Log.Fail(t, resp.Error())
+		return
+	}
+	if resp.Element().(*testtypes.TestProto).MyString != big {
+		Log.Fail(t, "the reply differs from the request")
+		return
 	}
 }

@@ -36,9 +36,15 @@ const MaxPartSize = 512 * 1024
 // e.g. its sender's connection broke mid-transfer.
 var PartTimeout = 30 * time.Second
 
-// NeedsSplit reports whether the message's data is too large for one message.
+// MultiPartEnabled turns splitting of large messages on. While it is off, every
+// message is sent whole, as before multi-part; received parts are still
+// reassembled.
+var MultiPartEnabled = false
+
+// NeedsSplit reports whether msg is sent as parts: only when multi-part is on
+// and its data is larger than MaxPartSize.
 func NeedsSplit(msg *ifs.Message) bool {
-	return len(msg.Data()) > MaxPartSize
+	return MultiPartEnabled && len(msg.Data()) > MaxPartSize
 }
 
 // CreateParts marshals msg as parts of at most MaxPartSize data each. Every part
