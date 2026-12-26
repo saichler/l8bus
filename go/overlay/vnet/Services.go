@@ -41,15 +41,21 @@ func newServices(routeTable *RouteTable) *Services {
 	return &Services{services: &sync.Map{}, routeTable: routeTable, roundrobin: &sync.Map{}}
 }
 
-// addService registers a service with its name, area, and UUID for discovery.
-// An elected leader replaces the current leader of the service.
-func (this *Services) addService(data *l8system.L8ServiceData) {
-	m1, ok := this.services.Load(data.ServiceName)
+// addServices registers the services of a node for discovery.
+// An elected leader replaces the current leader of each service.
+func (this *Services) addServices(data *l8system.L8ServiceData) {
+	for _, service := range data.Services {
+		this.addService(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid, data.Leader)
+	}
+}
+
+// addService registers one service with its name, area, and UUID.
+func (this *Services) addService(serviceName string, area byte, uuid string, leader bool) {
+	m1, ok := this.services.Load(serviceName)
 	if !ok {
 		m1 = &sync.Map{}
-		this.services.Store(data.ServiceName, m1)
+		this.services.Store(serviceName, m1)
 	}
-	area := byte(data.ServiceArea)
 	m2, ok := m1.(*sync.Map).Load(area)
 	if !ok {
 		m2 = &sync.Map{}
@@ -57,20 +63,20 @@ func (this *Services) addService(data *l8system.L8ServiceData) {
 	}
 	instances := m2.(*sync.Map)
 	now := time.Now().UnixMilli()
-	if data.Leader {
+	if leader {
 		instances.Range(func(key, value interface{}) bool {
-			if value.(int64) == electedLeader && key.(string) != data.ServiceUuid {
+			if value.(int64) == electedLeader && key.(string) != uuid {
 				instances.Store(key, now)
 			}
 			return true
 		})
-		instances.Store(data.ServiceUuid, electedLeader)
+		instances.Store(uuid, electedLeader)
 		return
 	}
-	if registered, ok := instances.Load(data.ServiceUuid); ok && registered.(int64) == electedLeader {
+	if registered, ok := instances.Load(uuid); ok && registered.(int64) == electedLeader {
 		return
 	}
-	instances.Store(data.ServiceUuid, now)
+	instances.Store(uuid, now)
 }
 
 // removeService unregisters services matching the UUIDs in the removed map.

@@ -55,7 +55,7 @@ func (this *VNet) systemMessageReceived(data []byte, vnic ifs.IVNic) {
 		return
 	case l8system.L8SystemAction_Service_Add:
 		serviceData := systemMessage.GetServiceData()
-		this.switchTable.services.addService(serviceData)
+		this.switchTable.services.addServices(serviceData)
 		if systemMessage.Publish {
 			this.publishSystemMessage(systemMessage)
 			//go health.AddServiceToHealth(msg.Source(), serviceData.ServiceName, serviceData.ServiceArea, this.resources)
