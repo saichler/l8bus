@@ -23,6 +23,10 @@ import (
 	"github.com/saichler/l8types/go/types/l8system"
 )
 
+// electedLeader is kept instead of the registration time for the elected leader of
+// a service: it is before any time, so M_Leader selects it.
+const electedLeader = int64(0)
+
 // Services manages service registration and discovery for the VNet.
 // It tracks services by name, area, and UUID, supporting various multicast modes
 // for service selection (proximity, local, leader, round-robin, all).
@@ -38,6 +42,7 @@ func newServices(routeTable *RouteTable) *Services {
 }
 
 // addService registers a service with its name, area, and UUID for discovery.
+// An elected leader replaces the current leader of the service.
 func (this *Services) addService(data *l8system.L8ServiceData) {
 	m1, ok := this.services.Load(data.ServiceName)
 	if !ok {
@@ -50,7 +55,22 @@ func (this *Services) addService(data *l8system.L8ServiceData) {
 		m2 = &sync.Map{}
 		m1.(*sync.Map).Store(area, m2)
 	}
-	m2.(*sync.Map).Store(data.ServiceUuid, time.Now().UnixMilli())
+	instances := m2.(*sync.Map)
+	now := time.Now().UnixMilli()
+	if data.Leader {
+		instances.Range(func(key, value interface{}) bool {
+			if value.(int64) == electedLeader && key.(string) != data.ServiceUuid {
+				instances.Store(key, now)
+			}
+			return true
+		})
+		instances.Store(data.ServiceUuid, electedLeader)
+		return
+	}
+	if registered, ok := instances.Load(data.ServiceUuid); ok && registered.(int64) == electedLeader {
+		return
+	}
+	instances.Store(data.ServiceUuid, now)
 }
 
 // removeService unregisters services matching the UUIDs in the removed map.
@@ -92,7 +112,7 @@ func (this *Services) serviceUuids(serviceName string, serviceArea byte) map[str
 // serviceFor selects a service UUID based on the multicast mode:
 // M_Proximity: prefer services on the same VNet as source
 // M_Local: prefer service matching the source UUID
-// M_Leader: select the earliest registered service (leader election)
+// M_Leader: select the elected leader, or the earliest registered service until there is one
 // M_RoundRobin: distribute requests across services in rotation
 // M_All: select any available service
 func (this *Services) serviceFor(serviceName string, serviceArea byte, source string, mode ifs.MulticastMode) string {
