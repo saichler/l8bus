@@ -52,6 +52,18 @@ func (this *VNet) vnetServiceRequest(data []byte, vnic ifs.IVNic) {
 		this.vnic.SetResponse(msg, pb)
 		return
 	}
+
+	// A map-reduce request waits for the replies of the other nodes, and this
+	// goroutine is the one that delivers them, so it must not wait here.
+	if isMapReduce(msg) {
+		go this.handleServiceRequest(msg, pb, vnic)
+		return
+	}
+	this.handleServiceRequest(msg, pb, vnic)
+}
+
+// handleServiceRequest calls the service handler and replies if the message is a request.
+func (this *VNet) handleServiceRequest(msg *ifs.Message, pb ifs.IElements, vnic ifs.IVNic) {
 	var resp ifs.IElements
 	if this.internal(msg) {
 		resp = this.resources.Services().Handle(pb, msg.Action(), msg, this.vnic)
@@ -62,7 +74,7 @@ func (this *VNet) vnetServiceRequest(data []byte, vnic ifs.IVNic) {
 		this.resources.Logger().Error(resp.Error(), " : ", msg.Action())
 	}
 	if msg.Request() {
-		err = vnic.Reply(msg, resp)
+		err := vnic.Reply(msg, resp)
 		if err != nil {
 			this.resources.Logger().Error(err.Error())
 		}
@@ -81,9 +93,14 @@ func (this *VNet) LocalCount() int32 {
 
 // internal checks if a message should be handled internally by the VNet's internal VNic.
 func (this *VNet) internal(msg *ifs.Message) bool {
-	if msg.Action() >= ifs.MapR_POST && msg.Action() <= ifs.MapR_GET {
+	if isMapReduce(msg) {
 		return true
 	}
 	_, ok := this.vnetServices[msg.ServiceName()]
 	return ok
+}
+
+// isMapReduce checks if the message is a map-reduce request.
+func isMapReduce(msg *ifs.Message) bool {
+	return msg.Action() >= ifs.MapR_POST && msg.Action() <= ifs.MapR_GET
 }
