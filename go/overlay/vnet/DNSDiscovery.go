@@ -15,19 +15,15 @@ package vnet
 
 import (
 	"net"
-	stdstrings "strings"
 	"time"
-
-	"github.com/saichler/l8utils/go/utils/ipsegment"
 )
 
 // DNSDiscovery handles peer VNet discovery using DNS hostname resolution.
 // When pointed at a K8s headless Service name, net.LookupHost returns all pod IPs,
 // enabling automatic peer connection without UDP broadcast.
 type DNSDiscovery struct {
-	vnet       *VNet
-	dnsName    string
-	discovered map[string]bool
+	vnet    *VNet
+	dnsName string
 }
 
 // NewDNSDiscovery creates a new DNSDiscovery for the given VNet and DNS hostname.
@@ -35,7 +31,6 @@ func NewDNSDiscovery(vnet *VNet, dnsName string) *DNSDiscovery {
 	dd := &DNSDiscovery{}
 	dd.vnet = vnet
 	dd.dnsName = dnsName
-	dd.discovered = make(map[string]bool)
 	return dd
 }
 
@@ -58,22 +53,7 @@ func (this *DNSDiscovery) resolve() {
 		return
 	}
 
-	vnetPort := this.vnet.resources.SysConfig().VnetPort
 	for _, ip := range ips {
-		if ip == ipsegment.MachineIP || ip == "127.0.0.1" {
-			continue
-		}
-
-		_, alreadyKnown := this.discovered[ip]
-
-		if stdstrings.Compare(ip, ipsegment.MachineIP) == -1 && !alreadyKnown && !this.vnet.switchTable.conns.isConnected(ip) {
-			this.vnet.resources.Logger().Debug("DNS Discovery: connecting to peer at ", ip)
-			err = this.vnet.ConnectNetworks(ip, vnetPort)
-			if err != nil {
-				this.vnet.resources.Logger().Error("DNS Discovery: ", err.Error())
-			}
-		}
-
-		this.discovered[ip] = true
+		this.vnet.connectToPeer(ip)
 	}
 }

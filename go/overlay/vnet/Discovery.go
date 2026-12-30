@@ -15,7 +15,6 @@ package vnet
 
 import (
 	"net"
-	stdstrings "strings"
 	"time"
 
 	"github.com/saichler/l8bus/go/overlay/protocol"
@@ -28,7 +27,6 @@ import (
 type Discovery struct {
 	vnet         *VNet
 	conn         *net.UDPConn
-	discovered   map[string]bool
 	dnsDiscovery *DNSDiscovery
 }
 
@@ -36,7 +34,6 @@ type Discovery struct {
 func NewDiscovery(vnet *VNet) *Discovery {
 	ds := &Discovery{}
 	ds.vnet = vnet
-	ds.discovered = make(map[string]bool)
 	dnsName := vnet.resources.SysConfig().DiscoveryDnsName
 	if dnsName != "" {
 		ds.dnsDiscovery = NewDNSDiscovery(vnet, dnsName)
@@ -87,17 +84,7 @@ func (this *Discovery) discoveryRx() {
 			break
 		}
 		if n == 3 {
-			if ip != ipsegment.MachineIP && ip != "127.0.0.1" {
-				_, ok := this.discovered[ip]
-				if stdstrings.Compare(ip, ipsegment.MachineIP) == -1 && !ok && !this.vnet.switchTable.conns.isConnected(ip) {
-					this.vnet.resources.Logger().Debug("Trying to connect to peer at ", ip)
-					err = this.vnet.ConnectNetworks(ip, this.vnet.resources.SysConfig().VnetPort)
-					if err != nil {
-						this.vnet.resources.Logger().Error("Discovery: ", err.Error())
-					}
-				}
-				this.discovered[ip] = true
-			}
+			this.vnet.connectToPeer(ip)
 		}
 	}
 }

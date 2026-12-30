@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/saichler/l8types/go/ifs"
+	"github.com/saichler/l8utils/go/utils/ipsegment"
 )
 
 // Connections manages all VNic connections for a VNet, categorized as internal
@@ -51,13 +52,14 @@ func newConnections(vnetUuid string, routeTable *RouteTable, logger ifs.ILogger)
 func (this *Connections) addInternal(uuid string, vnic ifs.IVNic) {
 	this.logger.Debug("Adding internal with alias ", vnic.Resources().SysConfig().RemoteAlias)
 	exist, ok := this.internal.Load(uuid)
+	// Replace before the shutdown, so the shutdown finds the replacement
+	this.internal.Store(uuid, vnic)
 	if ok {
 		this.logger.Debug("Internal Connection ", uuid, " already exists, shutting down")
 		existVnic := exist.(ifs.IVNic)
 		existVnic.Shutdown()
-		this.internal.Delete(uuid)
+		return
 	}
-	this.internal.Store(uuid, vnic)
 	this.sizeInternal.Add(1)
 }
 
@@ -65,13 +67,14 @@ func (this *Connections) addInternal(uuid string, vnic ifs.IVNic) {
 func (this *Connections) addExternalVnet(uuid string, vnic ifs.IVNic) {
 	this.logger.Debug("Adding external with alias ", vnic.Resources().SysConfig().RemoteAlias)
 	exist, ok := this.externalVnet.Load(uuid)
+	// Replace before the shutdown, so the shutdown finds the replacement
+	this.externalVnet.Store(uuid, vnic)
 	if ok {
 		this.logger.Debug("External vnet ", uuid, " already exists, shutting down")
 		existVnic := exist.(ifs.IVNic)
 		existVnic.Shutdown()
-		this.externalVnet.Delete(uuid)
+		return
 	}
-	this.externalVnet.Store(uuid, vnic)
 	this.sizeExternalVnet.Add(1)
 }
 
@@ -79,23 +82,42 @@ func (this *Connections) addExternalVnet(uuid string, vnic ifs.IVNic) {
 func (this *Connections) addExternalVnic(uuid string, vnic ifs.IVNic) {
 	this.logger.Debug("Adding external vnic with alias ", vnic.Resources().SysConfig().RemoteAlias)
 	exist, ok := this.externalVnic.Load(uuid)
+	// Replace before the shutdown, so the shutdown finds the replacement
+	this.externalVnic.Store(uuid, vnic)
 	if ok {
 		this.logger.Debug("External vnic ", uuid, " already exists, shutting down")
 		existVnic := exist.(ifs.IVNic)
 		existVnic.Shutdown()
-		this.externalVnic.Delete(uuid)
+		return
 	}
-	this.externalVnic.Store(uuid, vnic)
 	this.sizeExternalVnic.Add(1)
 }
 
-// isConnected checks if there is an existing external VNet connection to the given IP address.
+// removeConnection removes a closed connection. If another connection with the same UUID
+// has replaced it, that one stays and the result is false.
+func (this *Connections) removeConnection(uuid string, vnic ifs.IVNic) bool {
+	return removeFrom(this.internal, &this.sizeInternal, uuid, vnic) &&
+		removeFrom(this.externalVnet, &this.sizeExternalVnet, uuid, vnic) &&
+		removeFrom(this.externalVnic, &this.sizeExternalVnic, uuid, vnic)
+}
+
+// removeFrom removes the connection from one of the maps, or returns false if the map holds its replacement.
+func removeFrom(conns *sync.Map, size *atomic.Int32, uuid string, vnic ifs.IVNic) bool {
+	if conns.CompareAndDelete(uuid, vnic) {
+		size.Add(-1)
+		return true
+	}
+	_, replaced := conns.Load(uuid)
+	return !replaced
+}
+
+// isConnected checks if there is a running external VNet connection to the given IP address.
 func (this *Connections) isConnected(ip string) bool {
 	connected := false
 	this.externalVnet.Range(func(key, value interface{}) bool {
 		conn := value.(ifs.IVNic)
-		addr := conn.Resources().SysConfig().Address
-		if ip == addr {
+		// The address of a connection is ip:port
+		if conn.Running() && ip == ipsegment.IP(conn.Resources().SysConfig().Address) {
 			connected = true
 			return false
 		}

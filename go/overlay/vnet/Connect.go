@@ -14,8 +14,11 @@
 package vnet
 
 import (
+	stdstrings "strings"
+
 	vnic2 "github.com/saichler/l8bus/go/overlay/vnic"
 	"github.com/saichler/l8types/go/types/l8sysconfig"
+	"github.com/saichler/l8utils/go/utils/ipsegment"
 	resources2 "github.com/saichler/l8utils/go/utils/resources"
 )
 
@@ -57,4 +60,24 @@ func (this *VNet) ConnectNetworks(host string, destPort uint32) error {
 	this.addHealthForVNic(vnic.Resources().SysConfig())
 	this.notifyNewVNic(vnic)
 	return nil
+}
+
+// connectToPeer connects to a discovered peer VNet, unless it is already connected.
+// Of two VNets, only the one with the higher IP connects. A failed or lost
+// connection is tried again the next time the peer is discovered.
+func (this *VNet) connectToPeer(ip string) {
+	if ip == "127.0.0.1" || stdstrings.Compare(ip, ipsegment.MachineIP) != -1 {
+		return
+	}
+	// Both discoveries can find the same peer at the same time
+	this.connectToPeerMtx.Lock()
+	defer this.connectToPeerMtx.Unlock()
+	if this.switchTable.conns.isConnected(ip) {
+		return
+	}
+	this.resources.Logger().Debug("Trying to connect to peer at ", ip)
+	err := this.ConnectNetworks(ip, this.resources.SysConfig().VnetPort)
+	if err != nil {
+		this.resources.Logger().Error("Discovery: ", err.Error())
+	}
 }

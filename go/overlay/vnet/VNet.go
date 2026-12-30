@@ -17,6 +17,7 @@ import (
 	"errors"
 	"github.com/saichler/l8utils/go/utils/queues"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/saichler/l8bus/go/overlay/health"
@@ -44,6 +45,7 @@ type VNet struct {
 	switchTable      *SwitchTable
 	protocol         *protocol.Protocol
 	discovery        *Discovery
+	connectToPeerMtx sync.Mutex
 	vnic             *VnicVnet
 	vnetServiceTasks *queues.Queue
 	vnetSystemTasks  *queues.Queue
@@ -294,10 +296,14 @@ func (this *VNet) uniCastToPorts(connections map[string]ifs.IVNic, data []byte) 
 	}
 }
 
-// ShutdownVNic handles the disconnection of a VNic, removing its routes,
-// services, and health records from the switch table.
+// ShutdownVNic handles the disconnection of a VNic, removing its connection, routes,
+// services, and health records from the switch table. If the same remote has already
+// connected again, all of those belong to its new connection and stay.
 func (this *VNet) ShutdownVNic(vnic ifs.IVNic) {
 	uuid := vnic.Resources().SysConfig().RemoteUuid
+	if !this.switchTable.conns.removeConnection(uuid, vnic) {
+		return
+	}
 	removed := map[string]string{uuid: ""}
 	this.switchTable.routeTable.removeRoutes(removed)
 	this.switchTable.services.removeService(removed)
