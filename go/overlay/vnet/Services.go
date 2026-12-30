@@ -160,7 +160,9 @@ func (this *Services) serviceUuids(serviceName string, serviceArea byte) map[str
 // M_Leader: select the elected leader, or the earliest registered service until there is one
 // M_RoundRobin: distribute requests across services in rotation
 // M_All: select any available service
-func (this *Services) serviceFor(serviceName string, serviceArea byte, source string, mode ifs.MulticastMode) string {
+// Every vnet that gets the message selects again, so each mode prefers a local instance
+// where another vnet may select differently. Otherwise vnets send it to each other forever.
+func (this *Services) serviceFor(serviceName string, serviceArea byte, source, sourceVnet string, mode ifs.MulticastMode) string {
 	m1, ok := this.services.Load(serviceName)
 	if !ok {
 		return ""
@@ -172,13 +174,13 @@ func (this *Services) serviceFor(serviceName string, serviceArea byte, source st
 	result := ""
 	switch mode {
 	case ifs.M_Proximity:
-		sourceVnet, _ := this.routeTable.vnetOf(source)
+		vnetOfSource, _ := this.routeTable.vnetOf(source)
 		found := false
 		m2.(*sync.Map).Range(func(key, value interface{}) bool {
 			k := key.(string)
 			result = k // make sure if there is a service,use it anyway even if there is no proximity
 			v, _ := this.routeTable.vnetOf(k)
-			if v == sourceVnet {
+			if v == vnetOfSource {
 				found = true
 				return false
 			}
@@ -192,15 +194,23 @@ func (this *Services) serviceFor(serviceName string, serviceArea byte, source st
 			}
 		}
 	case ifs.M_Local:
+		found := false
 		m2.(*sync.Map).Range(func(key, value interface{}) bool {
 			k := key.(string)
 			result = k // make sure if there is a service,use it anyway
 			if k == source {
-				result = k
+				found = true
 				return false
 			}
 			return true
 		})
+		// The source does not have the service, prefer an instance that is on this vnet
+		if !found {
+			local := this.localInstanceFor(serviceName, serviceArea, source)
+			if local != "" {
+				return local
+			}
+		}
 	case ifs.M_Leader:
 		minTime := int64(math.MaxInt64)
 		m2.(*sync.Map).Range(func(key, value interface{}) bool {
@@ -216,7 +226,22 @@ func (this *Services) serviceFor(serviceName string, serviceArea byte, source st
 			}
 			return true
 		})
+		// Without an elected leader, the vnets may not agree on the earliest one. The vnet
+		// of the source selected this vnet, so prefer an instance that is on it.
+		if minTime != electedLeader && sourceVnet != this.routeTable.vnetUuid {
+			local := this.localInstanceFor(serviceName, serviceArea, source)
+			if local != "" {
+				return local
+			}
+		}
 	case ifs.M_RoundRobin:
+		// The vnet of the source did the rotation and selected this vnet
+		if sourceVnet != this.routeTable.vnetUuid {
+			local := this.localInstanceFor(serviceName, serviceArea, source)
+			if local != "" {
+				return local
+			}
+		}
 		svR, ok := this.roundrobin.Load(serviceName)
 		if !ok {
 			svR = &sync.Map{}

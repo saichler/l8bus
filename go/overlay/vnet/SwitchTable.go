@@ -81,7 +81,7 @@ func (this *SwitchTable) connectionsForService(serviceName string, serviceArea b
 		}
 		return result
 	default:
-		uuid := this.services.serviceFor(serviceName, serviceArea, sourceSwitch, mode)
+		uuid := this.services.serviceFor(serviceName, serviceArea, sourceSwitch, sourceSwitch, mode)
 		if uuid != "" {
 			usedUuid, vnic := this.conns.getConnection(uuid, true)
 			if vnic != nil {

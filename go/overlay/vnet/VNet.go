@@ -255,7 +255,7 @@ func (this *VNet) HandleData(data []byte, vnic ifs.IVNic) {
 		}
 
 		if destination == ifs.DESTINATION_Single {
-			destination = this.switchTable.services.serviceFor(serviceName, serviceArea, source, multicastMode)
+			destination = this.switchTable.services.serviceFor(serviceName, serviceArea, source, sourceVnet, multicastMode)
 		}
 		//Incase the destination is the vnet after the service sele
 		if destination == this.vnetUuid {
