@@ -173,16 +173,24 @@ func (this *Services) serviceFor(serviceName string, serviceArea byte, source st
 	switch mode {
 	case ifs.M_Proximity:
 		sourceVnet, _ := this.routeTable.vnetOf(source)
+		found := false
 		m2.(*sync.Map).Range(func(key, value interface{}) bool {
 			k := key.(string)
 			result = k // make sure if there is a service,use it anyway even if there is no proximity
 			v, _ := this.routeTable.vnetOf(k)
 			if v == sourceVnet {
-				result = k
+				found = true
 				return false
 			}
 			return true
 		})
+		// None on the vnet of the source, prefer one that is on this vnet
+		if !found {
+			local := this.localInstanceFor(serviceName, serviceArea, source)
+			if local != "" {
+				return local
+			}
+		}
 	case ifs.M_Local:
 		m2.(*sync.Map).Range(func(key, value interface{}) bool {
 			k := key.(string)
