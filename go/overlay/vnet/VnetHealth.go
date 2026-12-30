@@ -28,8 +28,14 @@ import (
 // addHealthForVNic registers a VNic's health information in the health service,
 // creating or updating the health record based on the VNic's configuration.
 func (this *VNet) addHealthForVNic(config *l8sysconfig.L8SysConfig) {
+	vnetUuid := config.LocalUuid
+	isLocal := ipsegment.IpSegment.IsLocal(config.Address)
+	if config.RemoteVnet == "" && (!isLocal || config.ForceExternal) {
+		vnetUuid = config.RemoteUuid // the other side is a vnet
+	}
 	this.switchTable.services.addServices(&l8system.L8ServiceData{
 		ServiceUuid: config.RemoteUuid,
+		VnetUuid:    vnetUuid,
 		Services: []*l8system.L8ServiceKey{
 			{ServiceName: health.ServiceName, ServiceArea: int32(health.ServiceAreaByConfig(config))},
 			{ServiceName: ifs.SystemServiceGroup, ServiceArea: 0},

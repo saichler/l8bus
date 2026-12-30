@@ -31,14 +31,16 @@ const electedLeader = int64(0)
 // It tracks services by name, area, and UUID, supporting various multicast modes
 // for service selection (proximity, local, leader, round-robin, all).
 type Services struct {
-	services   *sync.Map
-	routeTable *RouteTable
-	roundrobin *sync.Map
+	services *sync.Map
+	// localInstances are the instances of the services that are on this vnet
+	localInstances *sync.Map
+	routeTable     *RouteTable
+	roundrobin     *sync.Map
 }
 
 // newServices creates a new Services manager with the given route table.
 func newServices(routeTable *RouteTable) *Services {
-	return &Services{services: &sync.Map{}, routeTable: routeTable, roundrobin: &sync.Map{}}
+	return &Services{services: &sync.Map{}, localInstances: &sync.Map{}, routeTable: routeTable, roundrobin: &sync.Map{}}
 }
 
 // addServices registers the services of a node for discovery.
@@ -46,7 +48,39 @@ func newServices(routeTable *RouteTable) *Services {
 func (this *Services) addServices(data *l8system.L8ServiceData) {
 	for _, service := range data.Services {
 		this.addService(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid, data.Leader)
+		if data.VnetUuid == this.routeTable.vnetUuid {
+			this.addLocalInstance(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid)
+		}
 	}
+}
+
+// addLocalInstance registers an instance of a service that is on this vnet.
+func (this *Services) addLocalInstance(serviceName string, area byte, uuid string) {
+	m1, _ := this.localInstances.LoadOrStore(serviceName, &sync.Map{})
+	m2, _ := m1.(*sync.Map).LoadOrStore(area, &sync.Map{})
+	m2.(*sync.Map).Store(uuid, true)
+}
+
+// localInstanceFor returns an instance of the service that is on this vnet and is not
+// the source, or an empty string if there is none.
+func (this *Services) localInstanceFor(serviceName string, area byte, source string) string {
+	m1, ok := this.localInstances.Load(serviceName)
+	if !ok {
+		return ""
+	}
+	m2, ok := m1.(*sync.Map).Load(area)
+	if !ok {
+		return ""
+	}
+	result := ""
+	m2.(*sync.Map).Range(func(key, value interface{}) bool {
+		if key.(string) != source {
+			result = key.(string)
+			return false
+		}
+		return true
+	})
+	return result
 }
 
 // addService registers one service with its name, area, and UUID.
@@ -82,17 +116,22 @@ func (this *Services) addService(serviceName string, area byte, uuid string, lea
 // removeService unregisters services matching the UUIDs in the removed map.
 func (this *Services) removeService(removed map[string]string) {
 	for uuid, _ := range removed {
-		this.services.Range(func(key, value interface{}) bool {
-			m1 := value.(*sync.Map)
-			m1.Range(func(key, value interface{}) bool {
-				m2 := value.(*sync.Map)
-				m2.Delete(uuid)
-				return true
-			})
-			return true
-		},
-		)
+		removeInstance(this.services, uuid)
+		removeInstance(this.localInstances, uuid)
 	}
+}
+
+// removeInstance removes the instance from all the services in the map.
+func removeInstance(services *sync.Map, uuid string) {
+	services.Range(func(key, value interface{}) bool {
+		m1 := value.(*sync.Map)
+		m1.Range(func(key, value interface{}) bool {
+			m2 := value.(*sync.Map)
+			m2.Delete(uuid)
+			return true
+		})
+		return true
+	})
 }
 
 // serviceUuids returns all service UUIDs for a given service name and area, with their registration timestamps.
@@ -195,6 +234,10 @@ func (this *Services) serviceFor(serviceName string, serviceArea byte, source st
 	case ifs.M_All:
 		fallthrough
 	default:
+		result = this.localInstanceFor(serviceName, serviceArea, source)
+		if result != "" {
+			return result
+		}
 		m2.(*sync.Map).Range(func(key, value interface{}) bool {
 			k := key.(string)
 			result = k // make sure if there is a service,use it anyway
