@@ -130,19 +130,26 @@ func (this *VnicVnet) Reply(msg *ifs.Message, elements ifs.IElements) error {
 	return conn.SendMessage(data)
 }
 
-// Multicast sends a message to all connections hosting the specified service.
+// Multicast sends one message to each instance of the specified service, with the
+// instance as its destination. No other vnet selects who gets it, so no vnet sends it again.
 func (this *VnicVnet) Multicast(serviceName string, serviceArea byte, action ifs.Action, any interface{}) error {
 	var err error
 	var data []byte
 	myUuid := this.vnet.resources.SysConfig().LocalUuid
-	connections := this.vnet.switchTable.connectionsForService(serviceName, serviceArea, myUuid, ifs.M_All)
+	connections := make(map[string]ifs.IVNic)
+	for uuid := range this.vnet.switchTable.services.serviceUuids(serviceName, serviceArea) {
+		_, connection := this.vnet.switchTable.conns.getConnection(uuid, true)
+		if connection != nil {
+			connections[uuid] = connection
+		}
+	}
 	//in case this is the first multicast from a vnet to a vnet
 	if serviceName >= ifs.SysMsg && len(connections) == 0 {
 		connections = this.vnet.switchTable.conns.allExternalVnets()
 	}
 	for uuid, connection := range connections {
 		data, err = this.vnet.protocol.CreateMessageFor(uuid, serviceName, serviceArea, ifs.P1, ifs.M_All, action,
-			myUuid, uuid, object.New(nil, any), false, false, this.vnet.protocol.NextMessageNumber(),
+			myUuid, myUuid, object.New(nil, any), false, false, this.vnet.protocol.NextMessageNumber(),
 			ifs.NotATransaction, "", "", -1, -1, -1, -1,
 			-1, 0, false, "")
 		if err != nil {
