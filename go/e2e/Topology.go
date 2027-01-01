@@ -189,14 +189,16 @@ func (this *topology) renew(e *endpoint) {
 	e.uuid = e.info().Uuid
 }
 
-// waitReady waits as l8test does after creating its topology, with its timeouts.
+// waitReady waits as l8test does after creating its topology. The first steps get
+// longer than l8test gives them: the vnet pods start together, so one may dial a
+// vnet that does not listen yet, and DNS discovery retries only after 10 seconds.
 func (this *topology) waitReady() error {
 	steps := []struct {
 		name    string
 		timeout time.Duration
 		ready   func() bool
 	}{
-		{"the vnets to connect", 2 * time.Second, func() bool {
+		{"the vnets to connect", 30 * time.Second, func() bool {
 			for _, vnet := range this.vnets {
 				i := vnet.info()
 				if i.External != vnetCount-1 || i.Local != vnicsPerVnet {
@@ -205,7 +207,7 @@ func (this *topology) waitReady() error {
 			}
 			return true
 		}},
-		{"the health of all the nodes", 2 * time.Second, func() bool {
+		{"the health of all the nodes", 30 * time.Second, func() bool {
 			for _, e := range this.all() {
 				if len(e.health()) < healthPoints {
 					return false
@@ -213,7 +215,7 @@ func (this *topology) waitReady() error {
 			}
 			return true
 		}},
-		{"the test services in health", 5 * time.Second, func() bool {
+		{"the test services in health", 30 * time.Second, func() bool {
 			for _, e := range this.allVnics() {
 				count := 0
 				for _, h := range e.health() {
