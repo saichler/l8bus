@@ -27,7 +27,7 @@ func (this *VNet) syncPeer(peer ifs.IVNic) {
 		serviceData.VnetUuid = this.vnetUuid
 		data := &l8system.L8SystemMessage_ServiceData{ServiceData: serviceData}
 		sysmsg := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Service_Add, Data: data}
-		peer.SendMessage(this.systemMessageData(sysmsg))
+		peer.SendMessage(this.systemMessageData(sysmsg, ifs.PATCH))
 	}
 	challenge, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
 		ifs.LeaderChallenge, this.vnetUuid, this.vnetUuid, object.New(nil, nil), false, false,

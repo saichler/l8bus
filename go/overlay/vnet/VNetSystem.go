@@ -61,7 +61,7 @@ func (this *VNet) systemMessageReceived(data []byte, vnic ifs.IVNic) {
 		return
 	case l8system.L8SystemAction_Service_Add:
 		serviceData := systemMessage.GetServiceData()
-		this.switchTable.services.addServices(serviceData)
+		this.switchTable.services.addServices(serviceData, msg.Action() == ifs.PATCH)
 		this.addLocalInstances(serviceData)
 		if systemMessage.Publish {
 			this.publishSystemMessage(systemMessage)

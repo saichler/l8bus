@@ -44,13 +44,14 @@ func newServices(routeTable *RouteTable) *Services {
 }
 
 // addServices registers the services of a node for discovery.
-// An elected leader replaces the current leader of each service.
-func (this *Services) addServices(data *l8system.L8ServiceData) {
+// An elected leader replaces the current leader of each service. exchange is set for
+// the services that a new vnet link exchanges.
+func (this *Services) addServices(data *l8system.L8ServiceData, exchange bool) {
 	for _, service := range data.Services {
 		leader := data.Leader
 		// A leader that another vnet had before it connected: where this vnet has one
 		// too, the higher uuid keeps the mark, so both vnets end with the same one
-		if leader && data.VnetUuid != "" &&
+		if leader && exchange &&
 			this.leaderOf(service.ServiceName, byte(service.ServiceArea)) > data.ServiceUuid {
 			leader = false
 		}

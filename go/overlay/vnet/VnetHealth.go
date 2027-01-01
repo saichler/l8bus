@@ -40,7 +40,7 @@ func (this *VNet) addHealthForVNic(config *l8sysconfig.L8SysConfig) {
 			{ServiceName: health.ServiceName, ServiceArea: int32(health.ServiceAreaByConfig(config))},
 			{ServiceName: ifs.SystemServiceGroup, ServiceArea: 0},
 		},
-	})
+	}, false)
 
 	hp := health.HealthOf(config.RemoteUuid, this.resources)
 	hs, _ := health.HealthService(this.resources)

@@ -38,10 +38,11 @@ func (this *VNet) PropertyChangeNotification(set *l8notify.L8NotificationSet) {
 }
 
 // systemMessageData returns a system message of this vnet, ready to be sent to another vnet.
-func (this *VNet) systemMessageData(sysmsg *l8system.L8SystemMessage) []byte {
+// The action is POST, or PATCH for the services that a new vnet link exchanges.
+func (this *VNet) systemMessageData(sysmsg *l8system.L8SystemMessage, action ifs.Action) []byte {
 	vnetUuid := this.resources.SysConfig().LocalUuid
 	data, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
-		ifs.POST, vnetUuid, vnetUuid, object.New(nil, sysmsg), false, false,
+		action, vnetUuid, vnetUuid, object.New(nil, sysmsg), false, false,
 		this.protocol.NextMessageNumber(), ifs.NotATransaction, "", "",
 		-1, -1, -1, -1, -1, 0, false, "")
 	return data
@@ -49,7 +50,7 @@ func (this *VNet) systemMessageData(sysmsg *l8system.L8SystemMessage) []byte {
 
 // sendToVnets sends a system message to all the other vnets.
 func (this *VNet) sendToVnets(sysmsg *l8system.L8SystemMessage) {
-	data := this.systemMessageData(sysmsg)
+	data := this.systemMessageData(sysmsg, ifs.POST)
 	for _, external := range this.switchTable.conns.allExternalVnets() {
 		external.SendMessage(data)
 	}

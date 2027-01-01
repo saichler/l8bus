@@ -55,10 +55,11 @@ A vnet that gets the challenge passes it to its vnics and its vnicvnet, and the 
 run their elections again. The instance with the highest UUID wins, as today. The peer processes system messages from one queue in order, so
 it has the services before it elects.
 
-Leader marks in the vnet (C7): when a `Leader: true` comes from this exchange (`VnetUuid` is
-set) and another uuid is already marked, the higher uuid keeps the mark, so both vnets end
-with the same one. A live leader message (`VnetUuid` empty) replaces the mark as today, so
-failover to a lower uuid still works.
+Leader marks in the vnet (C7): when a `Leader: true` comes from this exchange and another uuid
+is already marked, the higher uuid keeps the mark, so both vnets end with the same one. The
+exchange message has the action `PATCH`. A live leader message (`POST`) replaces the mark as
+before, so failover to a lower uuid still works. `VnetUuid` cannot tell them apart: since
+`l8services` `88acd57` every service message has it. Test: `TestLeaderMark_test.go`.
 
 Convergence rules in `l8services`:
 
@@ -223,6 +224,10 @@ loop is in the code before this plan (reproduced on it).
 Fix: `vnet/VNetSystem.go` records the services of the vnicvnet and of connected vnics as
 local instances on `Service_Add`. Test: `go/tests/TestVnetForward_test.go`.
 
+This was found on an `l8services` checkout that was 3 commits behind. Its `88acd57` already
+sets `VnetUuid` on activation, which fills the local instances: `TestVnetForward` passes with
+it and without the fix above. The fix is then only needed with an older `l8services`.
+
 ## 12. Differences from the design
 
 - `TestSplitBrain` uses non-transactional stateful services, to count which instance handles
@@ -236,4 +241,4 @@ local instances on `Service_Add`. Test: `go/tests/TestVnetForward_test.go`.
 
 - `TestSplitBrain`: 10 of 10 runs passed (before section 11).
 - `l8bus/go/tests`: all pass.
-- `l8services/go/tests`: `TestMapReduce` and `TestBaseService` fail, as they did before.
+- `l8services/go/tests` (with `88acd57`): `TestBaseService` fails, as it did before this work.
