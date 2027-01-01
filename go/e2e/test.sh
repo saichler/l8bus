@@ -1,24 +1,66 @@
 #!/usr/bin/env bash
-# Run the end-to-end tests of l8bus on a kindctl cluster with 3 workers:
-#   kindctl start <cluster> 1 3
-#   ./test.sh <cluster> <suite> [go test flags]
-# The suites are "functional", "recovery" (failures and recovery from them) and
-# "scale". The services come from the kindctl repository (KINDCTL, default: next
-# to l8bus), and are built from this l8bus checkout.
+# Run all the end-to-end tests of l8bus on a KIND cluster:
+#   ./test.sh
+# It takes no arguments. It creates the cluster, deploys the vnets and vnics
+# built from this l8bus checkout, and runs every suite. The cluster is kept for
+# the next run. kindctl and l8services are taken from the directories next to
+# l8bus, and cloned when they are not there.
 set -euo pipefail
 
-usage() { echo "Usage: $0 <cluster> functional|recovery|scale [go test flags]"; exit 1; }
-[ $# -ge 2 ] || usage
-CLUSTER="$1"
-SUITE="$2"
-shift 2
-case "${SUITE}" in functional | recovery | scale) ;; *) usage ;; esac
+CLUSTER="l8e2e"
+SUITES="functional recovery scale"
+CACHE="${HOME}/.cache/l8bus-e2e"
+
+for tool in docker kind kubectl go git curl tar sha256sum; do
+  command -v "${tool}" >/dev/null || { echo "${tool} is not installed"; exit 1; }
+done
+docker info >/dev/null 2>&1 || { echo "Docker is not running, or your user cannot use it"; exit 1; }
+
 cd "$(dirname "${BASH_SOURCE[0]}")"
-KINDCTL="${KINDCTL:-../../../kindctl}"
-[ -x "${KINDCTL}/go/deploy.sh" ] || { echo "No kindctl checkout at ${KINDCTL}; set KINDCTL."; exit 1; }
+L8BUS="$(cd ../.. && pwd)"
 
-L8BUS="$(cd ../.. && pwd)" "${KINDCTL}/go/deploy.sh" "${CLUSTER}"
+# checkout <repository>: prints its directory
+checkout() {
+  local dir="${L8BUS}/../$1"
+  if [ ! -d "${dir}" ]; then
+    dir="${CACHE}/$1"
+    if [ -d "${dir}" ]; then
+      git -C "${dir}" pull -q --ff-only >&2
+    else
+      git clone -q "https://github.com/saichler/$1" "${dir}" >&2
+    fi
+  fi
+  (cd "${dir}" && pwd)
+}
+KINDCTL="$(checkout kindctl)"
+L8SERVICES="$(checkout l8services)"
 
-# The tests use the standard library only, so they need no module. Listing the
-# files instead would ignore the build tags.
-E2E_CLUSTER="${CLUSTER}" GO111MODULE=off go test -tags="e2e,${SUITE}" -count=1 -v -timeout=30m "$@" .
+# The cluster is usable when it has its 3 workers and every node is ready
+cluster_ready() {
+  local workers
+  kind export kubeconfig --name "${CLUSTER}" >/dev/null 2>&1 &&
+    kubectl --context "kind-${CLUSTER}" wait --for=condition=Ready nodes --all --timeout=120s >/dev/null 2>&1 &&
+    workers="$(kubectl --context "kind-${CLUSTER}" get nodes -l '!node-role.kubernetes.io/control-plane' -o name)" &&
+    [ "$(wc -l <<<"${workers}")" -eq 3 ]
+}
+if ! cluster_ready; then
+  # Also removes what an interrupted run left behind
+  "${KINDCTL}/kindctl" stop "${CLUSTER}"
+  "${KINDCTL}/kindctl" start "${CLUSTER}" 1 3
+fi
+
+failed=""
+for suite in ${SUITES}; do
+  echo "=== ${suite}"
+  # Each suite starts from fresh processes: tests leave services and counters behind
+  L8BUS="${L8BUS}" L8SERVICES="${L8SERVICES}" "${KINDCTL}/go/deploy.sh" "${CLUSTER}"
+  # The tests use the standard library only, so they need no module. Listing the
+  # files instead would ignore the build tags.
+  E2E_CLUSTER="${CLUSTER}" GO111MODULE=off go test -tags="e2e,${suite}" -count=1 -v -timeout=30m . ||
+    failed="${failed} ${suite}"
+done
+
+echo ""
+echo "The cluster ${CLUSTER} is still up; remove it with: ${KINDCTL}/kindctl stop ${CLUSTER}"
+[ -z "${failed}" ] || { echo "FAILED:${failed}"; exit 1; }
+echo "All the suites passed."

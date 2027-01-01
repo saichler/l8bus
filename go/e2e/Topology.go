@@ -75,7 +75,7 @@ func (this *pod) env(name string) string {
 func discoverTopology() (*topology, error) {
 	cluster := os.Getenv("E2E_CLUSTER")
 	if cluster == "" {
-		return nil, errors.New("set E2E_CLUSTER to the name of the kindctl cluster, or run test.sh <cluster>")
+		return nil, errors.New("E2E_CLUSTER is not set: run test.sh")
 	}
 	out, err := exec.Command("kubectl", "--context", "kind-"+cluster, "-n", "l8test",
 		"get", "pods", "-l", "l8test", "-o", "json").Output()

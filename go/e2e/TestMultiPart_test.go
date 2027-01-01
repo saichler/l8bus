@@ -50,3 +50,17 @@ func TestLargeRequestWhole(t *testing.T) {
 	defer topo.reset()
 	largeRequest(t, "request", topo.vnic(1, 2).uuid)
 }
+
+// The parts are added out of order, with a duplicate, inside a pod.
+func TestMultiPartReassembly(t *testing.T) {
+	if err := topo.vnic(1, 1).call("POST", "/multipart/reassembly", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A message whose parts stopped arriving is dropped.
+func TestMultiPartTimeout(t *testing.T) {
+	if err := topo.vnic(1, 1).call("POST", "/multipart/timeout", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
