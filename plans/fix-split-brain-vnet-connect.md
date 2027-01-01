@@ -1,7 +1,7 @@
 # Fix: split brain of a service when vnets connect after it is active
 
 Status: **approved and implemented** (Phases 0 to 3, and the routing loop fix of section 11).
-Phase 4 is edited in `kindctl` but not built or committed. The cluster and `go/e2e` checks of
+Phase 4 is committed in `kindctl` and its images build. The cluster and `go/e2e` checks of
 Phase 5 have not been run.
 
 ## 1. Problem
