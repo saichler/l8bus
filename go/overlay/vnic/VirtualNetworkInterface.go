@@ -297,6 +297,8 @@ func (this *VirtualNetworkInterface) reconnect() {
 		this.resources.Logger().Error("***** Failed to reconnect to ", this.resources.SysConfig().RemoteAlias, " *****")
 	} else {
 		this.resources.Logger().Debug("***** Reconnected to ", this.resources.SysConfig().RemoteAlias, " *****")
+		// The vnet dropped this vnic's services together with the old connection
+		go this.resources.Services().TriggerElections(this)
 	}
 }
 

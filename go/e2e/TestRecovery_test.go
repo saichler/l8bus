@@ -37,6 +37,11 @@ func TestReconnect(t *testing.T) {
 	if !waitFor(15*time.Second, func() bool { return target.posts() == 4 }) {
 		t.Fatal("Post count is ", target.posts(), " instead of 4 after reconnect")
 	}
+
+	// The reconnected vnic is a participant again, and all agree on a leader
+	if !waitFor(20*time.Second, func() bool { return agreedLeader(topo.serviceVnics()) != "" }) {
+		t.Fatal("The reconnected vnic is not a participant again")
+	}
 }
 
 func TestDestinationUnreachable(t *testing.T) {
