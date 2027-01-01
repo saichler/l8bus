@@ -189,6 +189,16 @@ func (this *Connections) allInternals() map[string]ifs.IVNic {
 	return result
 }
 
+// allVnics returns the connected vnics, without the connections to other vnets.
+func (this *Connections) allVnics() map[string]ifs.IVNic {
+	result := this.allInternals()
+	this.externalVnic.Range(func(key, value interface{}) bool {
+		result[key.(string)] = value.(ifs.IVNic)
+		return true
+	})
+	return result
+}
+
 // allExternalVnets returns a map of all external VNet connections keyed by UUID.
 func (this *Connections) allExternalVnets() map[string]ifs.IVNic {
 	result := make(map[string]ifs.IVNic)

@@ -37,64 +37,44 @@ func (this *VNet) PropertyChangeNotification(set *l8notify.L8NotificationSet) {
 	this.addVnetTask(QHandleData, syncData, this.vnic)
 }
 
+// systemMessageData returns a system message of this vnet, ready to be sent to another vnet.
+func (this *VNet) systemMessageData(sysmsg *l8system.L8SystemMessage) []byte {
+	vnetUuid := this.resources.SysConfig().LocalUuid
+	data, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
+		ifs.POST, vnetUuid, vnetUuid, object.New(nil, sysmsg), false, false,
+		this.protocol.NextMessageNumber(), ifs.NotATransaction, "", "",
+		-1, -1, -1, -1, -1, 0, false, "")
+	return data
+}
+
+// sendToVnets sends a system message to all the other vnets.
+func (this *VNet) sendToVnets(sysmsg *l8system.L8SystemMessage) {
+	data := this.systemMessageData(sysmsg)
+	for _, external := range this.switchTable.conns.allExternalVnets() {
+		external.SendMessage(data)
+	}
+}
+
 // publishRoutes broadcasts the current route table to all external VNet connections.
 func (this *VNet) publishRoutes() {
-	vnetUuid := this.resources.SysConfig().LocalUuid
 	vnetName := this.resources.SysConfig().LocalAlias
-
-	nextId := this.protocol.NextMessageNumber()
 
 	routeTable := &l8system.L8RouteTable{Rows: this.switchTable.conns.Routes()}
 	this.resources.Logger().Debug("Vnet ", vnetName, " publish routes ", len(routeTable.Rows))
 
 	data := &l8system.L8SystemMessage_RouteTable{RouteTable: routeTable}
-	routes := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Routes_Add, Data: data}
-
-	routesData, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
-		ifs.POST, vnetUuid, vnetUuid, object.New(nil, routes), false, false,
-		nextId, ifs.NotATransaction, "", "",
-		-1, -1, -1, -1, -1, 0, false, "")
-
-	allExternal := this.switchTable.conns.allExternalVnets()
-	for _, external := range allExternal {
-		external.SendMessage(routesData)
-	}
+	this.sendToVnets(&l8system.L8SystemMessage{Action: l8system.L8SystemAction_Routes_Add, Data: data})
 }
 
 // publishRemovedRoutes broadcasts route removal messages to all external VNet connections.
 func (this *VNet) publishRemovedRoutes(removed map[string]string) {
-	vnetUuid := this.resources.SysConfig().LocalUuid
-	nextId := this.protocol.NextMessageNumber()
-
 	routeTable := &l8system.L8RouteTable{Rows: removed}
 	data := &l8system.L8SystemMessage_RouteTable{RouteTable: routeTable}
-	routes := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Routes_Remove, Data: data}
-
-	routesData, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
-		ifs.POST, vnetUuid, vnetUuid, object.New(nil, routes), false, false,
-		nextId, ifs.NotATransaction, "", "",
-		-1, -1, -1, -1, -1, 0, false, "")
-
-	allExternal := this.switchTable.conns.allExternalVnets()
-	for _, external := range allExternal {
-		external.SendMessage(routesData)
-	}
+	this.sendToVnets(&l8system.L8SystemMessage{Action: l8system.L8SystemAction_Routes_Remove, Data: data})
 }
 
 // publishSystemMessage broadcasts a system control message to all external VNet connections.
 func (this *VNet) publishSystemMessage(sysmsg *l8system.L8SystemMessage) {
-	vnetUuid := this.resources.SysConfig().LocalUuid
-	nextId := this.protocol.NextMessageNumber()
-
 	sysmsg.Publish = false
-
-	sysmsgData, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
-		ifs.POST, vnetUuid, vnetUuid, object.New(nil, sysmsg), false, false,
-		nextId, ifs.NotATransaction, "", "",
-		-1, -1, -1, -1, -1, 0, false, "")
-
-	allExternal := this.switchTable.conns.allExternalVnets()
-	for _, external := range allExternal {
-		external.SendMessage(sysmsgData)
-	}
+	this.sendToVnets(sysmsg)
 }

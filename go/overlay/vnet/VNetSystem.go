@@ -30,6 +30,12 @@ func (this *VNet) systemMessageReceived(data []byte, vnic ifs.IVNic) {
 		return
 	}
 
+	// A challenge has no system message in it
+	if msg.Action() == ifs.LeaderChallenge {
+		this.challengeLeaders(data, msg)
+		return
+	}
+
 	pb, err := this.protocol.ElementsOf(msg)
 	if err != nil {
 		if msg.Tr_State() != ifs.NotATransaction {
@@ -56,6 +62,7 @@ func (this *VNet) systemMessageReceived(data []byte, vnic ifs.IVNic) {
 	case l8system.L8SystemAction_Service_Add:
 		serviceData := systemMessage.GetServiceData()
 		this.switchTable.services.addServices(serviceData)
+		this.addLocalInstances(serviceData)
 		if systemMessage.Publish {
 			this.publishSystemMessage(systemMessage)
 			//go health.AddServiceToHealth(msg.Source(), serviceData.ServiceName, serviceData.ServiceArea, this.resources)
@@ -63,6 +70,18 @@ func (this *VNet) systemMessageReceived(data []byte, vnic ifs.IVNic) {
 		return
 	default:
 		panic("unknown system action")
+	}
+}
+
+// addLocalInstances records the services of an instance that is on this vnet: the
+// vnicvnet or a connected vnic. serviceFor prefers them, so a message that another
+// vnet forwarded here is delivered here and not sent back.
+func (this *VNet) addLocalInstances(data *l8system.L8ServiceData) {
+	if _, ok := this.switchTable.conns.allVnics()[data.ServiceUuid]; !ok && data.ServiceUuid != this.vnetUuid {
+		return
+	}
+	for _, service := range data.Services {
+		this.switchTable.services.addLocalInstance(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid)
 	}
 }
 

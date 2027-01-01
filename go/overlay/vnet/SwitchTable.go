@@ -61,8 +61,12 @@ func (this *SwitchTable) addVNic(vnic ifs.IVNic) {
 	} else {
 		// otherwise, add it to the external connections
 		this.conns.addExternalVnet(config.RemoteUuid, vnic)
+		// The other vnet needs our routes before the services and the elections
+		this.switchService.publishRoutes()
+		this.switchService.syncPeer(vnic)
 		//When this is an external vnet, we need to re-publish the services
 		this.switchService.resources.Services().TriggerElections(this.switchService.vnic)
+		return
 	}
 	this.switchService.publishRoutes()
 }

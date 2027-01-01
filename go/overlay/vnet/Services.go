@@ -47,11 +47,57 @@ func newServices(routeTable *RouteTable) *Services {
 // An elected leader replaces the current leader of each service.
 func (this *Services) addServices(data *l8system.L8ServiceData) {
 	for _, service := range data.Services {
-		this.addService(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid, data.Leader)
+		leader := data.Leader
+		// A leader that another vnet had before it connected: where this vnet has one
+		// too, the higher uuid keeps the mark, so both vnets end with the same one
+		if leader && data.VnetUuid != "" &&
+			this.leaderOf(service.ServiceName, byte(service.ServiceArea)) > data.ServiceUuid {
+			leader = false
+		}
+		this.addService(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid, leader)
 		if data.VnetUuid == this.routeTable.vnetUuid {
 			this.addLocalInstance(service.ServiceName, byte(service.ServiceArea), data.ServiceUuid)
 		}
 	}
+}
+
+// leaderOf returns the instance that has the leader mark of the service, or an empty string.
+func (this *Services) leaderOf(serviceName string, area byte) string {
+	for uuid, registered := range this.serviceUuids(serviceName, area) {
+		if registered == electedLeader {
+			return uuid
+		}
+	}
+	return ""
+}
+
+// serviceData lists the services of the instances, with their leader marks. A message
+// has one mark for all its services, so an instance can have two.
+func (this *Services) serviceData(uuids []string) []*l8system.L8ServiceData {
+	result := make([]*l8system.L8ServiceData, 0)
+	for _, uuid := range uuids {
+		byMark := map[bool]*l8system.L8ServiceData{}
+		this.services.Range(func(name, areas interface{}) bool {
+			areas.(*sync.Map).Range(func(area, instances interface{}) bool {
+				registered, ok := instances.(*sync.Map).Load(uuid)
+				if !ok {
+					return true
+				}
+				leader := registered.(int64) == electedLeader
+				data, ok := byMark[leader]
+				if !ok {
+					data = &l8system.L8ServiceData{ServiceUuid: uuid, Leader: leader}
+					byMark[leader] = data
+					result = append(result, data)
+				}
+				data.Services = append(data.Services, &l8system.L8ServiceKey{
+					ServiceName: name.(string), ServiceArea: int32(area.(byte))})
+				return true
+			})
+			return true
+		})
+	}
+	return result
 }
 
 // addLocalInstance registers an instance of a service that is on this vnet.
