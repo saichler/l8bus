@@ -14,8 +14,10 @@
 package vnet
 
 import (
+	"github.com/saichler/l8bus/go/overlay/health"
 	"github.com/saichler/l8srlz/go/serialize/object"
 	"github.com/saichler/l8types/go/ifs"
+	"github.com/saichler/l8types/go/types/l8health"
 	"github.com/saichler/l8types/go/types/l8system"
 )
 
@@ -29,11 +31,26 @@ func (this *VNet) syncPeer(peer ifs.IVNic) {
 		sysmsg := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Service_Add, Data: data}
 		peer.SendMessage(this.systemMessageData(sysmsg, ifs.PATCH))
 	}
+	this.syncPeerHealth(peer)
 	challenge, _ := this.protocol.CreateMessageFor("", ifs.SysMsg, ifs.SysAreaPrimary, ifs.P1, ifs.M_All,
 		ifs.LeaderChallenge, this.vnetUuid, this.vnetUuid, object.New(nil, nil), false, false,
 		this.protocol.NextMessageNumber(), ifs.NotATransaction, "", "",
 		-1, -1, -1, -1, -1, 0, false, "")
 	peer.SendMessage(challenge)
+}
+
+// syncPeerHealth sends a vnet that just connected the health records of the
+// instances on this vnet. Only changes are sent after this, so without it the peer
+// never gets what was set before the link, such as the alias and the replica.
+func (this *VNet) syncPeerHealth(peer ifs.IVNic) {
+	records := []*l8health.L8Health{}
+	for _, uuid := range this.localUuids() {
+		if hp := health.HealthOf(uuid, this.resources); hp != nil {
+			records = append(records, hp)
+		}
+	}
+	this.vnic.Unicast(peer.Resources().SysConfig().RemoteUuid, health.ServiceName,
+		health.ServiceArea(this.resources), ifs.PATCH, records)
 }
 
 // localUuids are the vnicvnet and the vnics that are connected to this vnet.
